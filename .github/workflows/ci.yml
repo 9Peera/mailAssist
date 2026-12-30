@@ -55,4 +55,9 @@ jobs:
           name: MailAssist
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" *.nvda-addon --draft --title "MailAssist ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          test -f "MailAssist-$version.nvda-addon"
+          awk -v h="## $version" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          { echo; echo "SHA256:"; cat SHA256.txt; } >> notes.md
+          gh release create "$GITHUB_REF_NAME" *.nvda-addon --draft --title "MailAssist $version" --notes-file notes.md
