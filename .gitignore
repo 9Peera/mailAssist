@@ -1,0 +1,6 @@
+__pycache__/
+*.nvda-addon
+addon/doc/
+addon/sounds/
+addon/COPYING.txt
+.pytest_cache/

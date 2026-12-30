@@ -1,0 +1,24 @@
+# Changelog
+
+## 1.0.0
+- First public release: Gmail, Google Workspace, Outlook.com, Microsoft 365, Yahoo, iCloud and other IMAP mail in one keyboard-driven window.
+- Offline reading, unified inbox, search, undo, undo send, templates, labels, rules, automatic replies, invitations, one-time codes and warnings about fraud.
+- Automatic checks stop after a refused sign-in, so that the provider does not lock the account.
+- Diagnostics without personal data can be copied from the settings.
+
+## 0.3.0
+- Warnings about signs of fraud, with the reason.
+- Meeting invitations can be read and answered.
+- Message templates, Gmail labels and Outlook categories, important people and quiet hours.
+- Automatic replies and rules kept by Google and Microsoft.
+- One command copies the latest one-time code; another unsubscribes from newsletters.
+
+## 0.2.0
+- Microsoft accounts use Microsoft Graph: reading, sending, folders and search work without IMAP or SMTP.
+- Unified inbox and search across all accounts.
+- Select several messages and move, delete, star or mark them together.
+- Undo with Ctrl+Z.
+- New mail alerts with a sound and speech, and a choice of how often to check.
+
+## 0.1.0
+First test version: accounts, reading, writing, search, attachments, offline mail and undo send.
