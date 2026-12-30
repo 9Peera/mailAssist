@@ -42,7 +42,8 @@ jobs:
             SHA256.txt
 
   release:
-    # Creates a draft: the author checks it and publishes it himself
+    # No release for the tag yet: make a draft for the author to publish.
+    # The author already made one: add the file only if it is missing, never replace it.
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     needs: build
@@ -60,4 +61,8 @@ jobs:
           test -f "MailAssist-$version.nvda-addon"
           awk -v h="## $version" '$0 == h {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
           { echo; echo "SHA256:"; cat SHA256.txt; } >> notes.md
-          gh release create "$GITHUB_REF_NAME" *.nvda-addon --draft --title "MailAssist $version" --notes-file notes.md
+          if gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' > assets.txt; then
+            grep -qx "MailAssist-$version.nvda-addon" assets.txt || gh release upload "$GITHUB_REF_NAME" *.nvda-addon
+          else
+            gh release create "$GITHUB_REF_NAME" *.nvda-addon --draft --title "MailAssist $version" --notes-file notes.md
+          fi
