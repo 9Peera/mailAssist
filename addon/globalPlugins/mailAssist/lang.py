@@ -98,7 +98,7 @@ def errorText(e):
 	detail = getattr(e, "detail", "") or ""
 	texts = {
 		"network": L("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตหรือชื่อเซิร์ฟเวอร์", "Cannot reach the server. Check the internet connection or the server name"),
-		"certificate": L("ใบรับรองความปลอดภัยของเซิร์ฟเวอร์ไม่ถูกต้อง MailAssist จึงไม่ส่งรหัสผ่านออกไป", "The server's security certificate is not valid, so MailAssist did not send your password"),
+		"certificate": L("ใบรับรองความปลอดภัยของเซิร์ฟเวอร์ไม่ถูกต้อง MailAssist จึงไม่ส่งรหัสผ่านออกไป อาจเกิดจากโปรแกรมป้องกันไวรัสหรือเครือข่ายขององค์กรที่ตรวจการเชื่อมต่อ หรือชื่อเซิร์ฟเวอร์ไม่ตรง", "The server's security certificate is not valid, so MailAssist did not send your password. An antivirus program or company network that inspects connections, or a wrong server name, can cause this"),
 		"auth": L("เซิร์ฟเวอร์ไม่รับชื่อผู้ใช้หรือรหัสผ่าน ถ้าเป็น Gmail, Yahoo หรือ iCloud ต้องใช้รหัสผ่านสำหรับแอป ไม่ใช่รหัสผ่านปกติ", "The server refused the user name or password. Gmail, Yahoo and iCloud need an app password, not your normal password"),
 		"need_login": L("ต้องลงชื่อเข้าใช้ใหม่ เปิดจัดการบัญชีแล้วเลือกแก้ไข", "Sign-in has expired. Open Manage accounts and choose Edit"),
 		"imap_disabled": L("บัญชีนี้ยังไม่ได้เปิด IMAP ให้เปิดในหน้าตั้งค่าของผู้ให้บริการก่อน", "IMAP is turned off for this account. Turn it on in the provider's settings first"),

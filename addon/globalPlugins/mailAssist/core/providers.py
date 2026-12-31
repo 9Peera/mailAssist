@@ -8,6 +8,8 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
+from .imap import sslContext
+
 # auth: password = password or app password, google / microsoft = OAuth 2.0
 # savesSent: the provider files sent mail by itself, so MailAssist must not add a second copy
 PROVIDERS = {
@@ -65,7 +67,7 @@ def byDomain(email):
 
 def _get(url, timeout=8):
 	req = urllib.request.Request(url, headers={"User-Agent": "MailAssist"})
-	with urllib.request.urlopen(req, timeout=timeout) as resp:
+	with urllib.request.urlopen(req, timeout=timeout, context=sslContext()) as resp:
 		if not resp.geturl().lower().startswith("https://"):
 			raise ValueError("insecure redirect")
 		return resp.read(200000)

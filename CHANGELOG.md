@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.1
+- Connections no longer fail with "Basic Constraints of CA cert not marked critical" where an antivirus program, a company network or an older mail server uses such a certificate. The certificate's trust and server name are still checked.
+
 ## 1.0.0
 - First public release: Gmail, Google Workspace, Outlook.com, Microsoft 365, Yahoo, iCloud and other IMAP mail in one keyboard-driven window.
 - Offline reading, unified inbox, search, undo, undo send, templates, labels, rules, automatic replies, invitations, one-time codes and warnings about fraud.

@@ -19,7 +19,12 @@ MAX_MESSAGE = 80 * 1024 * 1024
 
 
 def sslContext():
+	"""Checks the certificate chain and the server name, for every connection MailAssist makes."""
 	context = ssl.create_default_context()
+	# Python 3.13 also refuses trusted authorities whose certificate has a formal flaw, such as Basic
+	# Constraints not marked critical. Antivirus programs, company networks and older mail servers have
+	# them, and browsers accept them. Trust and server name are still checked.
+	context.verify_flags &= ~ssl.VERIFY_X509_STRICT
 	try:  # Windows downloads missing root certificates only on demand, so add Mozilla's list
 		import certifi
 		context.load_verify_locations(certifi.where())

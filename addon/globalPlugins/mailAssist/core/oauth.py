@@ -17,6 +17,7 @@ import urllib.request
 import webbrowser
 
 from .errors import MailError
+from .imap import networkError, sslContext
 
 LOGIN_TIMEOUT = 300
 SERVICES = {
@@ -75,7 +76,7 @@ def readGoogleJson(path):
 def _post(url, data, timeout=30):
 	req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode("ascii"))
 	try:
-		with urllib.request.urlopen(req, timeout=timeout) as resp:
+		with urllib.request.urlopen(req, timeout=timeout, context=sslContext()) as resp:
 			return json.loads(resp.read())
 	except urllib.error.HTTPError as e:
 		try:
@@ -85,8 +86,10 @@ def _post(url, data, timeout=30):
 		if e.code >= 500 or e.code == 429:
 			raise MailError("network", "HTTP %d" % e.code)
 		raise _oauthError(str(info.get("error", e.code)), str(info.get("error_description", "")))
+	except urllib.error.URLError as e:
+		raise networkError(e.reason if isinstance(e.reason, Exception) else e)
 	except OSError as e:
-		raise MailError("network", str(e))
+		raise networkError(e)
 
 
 def _oauthError(code, text=""):
