@@ -385,3 +385,29 @@ def test_accounts_file(tmp_path):
 	again = accounts.AccountStore(str(tmp_path))
 	assert len(again.all()) == 1 and again.all()[0]["name"] == "ใหม่" and again.all()[0]["password"] == PASSWORD
 	assert b"secret" not in (tmp_path / "accounts.dat").read_bytes()
+
+
+def test_sign_in_variants(dovecot, monkeypatch):
+	(dovecot.base / "users").write_text("short:{PLAIN}pw1\nfull@example.com:{PLAIN}pw2\n")
+	a = acct(dovecot, email="short@example.com", username="short@example.com", password="pw1")
+	monkeypatch.setattr(smtp, "connect", lambda account, credentials: imap.Connection(account, credentials))
+	service.testAccount(a, ("password", "pw1"))
+	assert a["username"] == "short"
+	a = acct(dovecot, email="full@example.com", username="full@example.com")
+	with pytest.raises(MailError) as e:
+		service.testAccount(a, ("password", "bad"))
+	assert e.value.code == "auth" and e.value.part == "imap" and "AUTHENTICATIONFAILED" in e.value.detail and a["username"] == "full@example.com"
+	# offers PLAIN, but only LOGIN works
+	from mailAssist.lib import imaplib
+
+	def refuse(self, mechanism, fn):
+		raise self.error("PLAIN refused")
+	monkeypatch.setattr(imaplib.IMAP4, "authenticate", refuse)
+	with pytest.raises(MailError):
+		imap.Connection(a, ("password", "pw2"))
+	service.testAccount(a, ("password", "pw2"))
+	assert a["login"] == "LOGIN" and a["username"] == "full@example.com"
+	imap.Connection(a, ("password", "pw2")).close()  # remembered
+	with pytest.raises(MailError) as e:
+		service.testAccount(a, ("password", "bad"))
+	assert e.value.detail == "PLAIN refused"

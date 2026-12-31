@@ -14,7 +14,7 @@ from gui import guiHelper
 from .. import feedback
 from ..core import accounts, oauth, providers, service, storage
 from ..core.errors import MailError
-from ..lang import L, errorText
+from ..lang import L, errorText, refusedText
 
 SECURITY = (("ssl", "SSL/TLS"), ("starttls", "STARTTLS"))
 
@@ -281,7 +281,7 @@ class EditDialog(wx.Dialog):
 						"Receiving works but sending does not: %s\nSave the account for reading only?") % errorText(error), self):
 						return
 				else:
-					feedback.alert(errorText(error), self)
+					feedback.alert(refusedText(account, error) if error.code == "auth" else errorText(error), self)
 					return
 			try:
 				self.store.put(account)
@@ -362,10 +362,15 @@ class AccountsDialog(wx.Dialog):
 
 		def run():
 			key, servers = providers.discover(email)
-			if choice == "other" and key != "other":
-				servers = {k: providers.PROVIDERS[key][k] for k in ("imap", "smtp")}
 			wx.CallAfter(busy.done)
-			wx.CallAfter(found, choice or key, servers)
+			if choice == "other" and key in ("workspace", "microsoft"):
+				# Typing a password would always be refused there
+				wx.CallAfter(feedback.say, L("อีเมลนี้อยู่กับ %s ซึ่งต้องลงชื่อเข้าใช้ผ่านเบราว์เซอร์", "This address is at %s, which needs a browser sign-in")
+					% providers.PROVIDERS[key]["name"])
+			elif choice == "other" and key != "other":
+				servers = {k: providers.PROVIDERS[key][k] for k in ("imap", "smtp")}
+				key = "other"
+			wx.CallAfter(found, key, servers)
 		threading.Thread(target=run, name="MailAssistDiscover", daemon=True).start()
 
 	def _edit(self, account, isNew, guessed=False):

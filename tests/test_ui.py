@@ -535,6 +535,14 @@ def test_accounts_and_settings(plugin, monkeypatch):
 	MODAL.append(oauthOnly)
 	dlg._edit(accounts.newAccount("x@hotmail.com", "microsoft"), True)
 
+	from mailAssist.core.errors import MailError
+	from mailAssist.lang import refusedText
+	text = refusedText(accounts.newAccount("a@y.org", "other", {"imap": ("mail.y.org", 993, "ssl"), "smtp": ("mail.y.org", 465, "ssl")}),
+		MailError("auth", "b'[AUTHENTICATIONFAILED] Invalid'"))
+	assert "เซิร์ฟเวอร์ตอบว่า: [AUTHENTICATIONFAILED] Invalid\n" in text and "mail.y.org" in text and "โดเมน\\ชื่อ" in text
+	assert "Google Workspace" in refusedText(accounts.newAccount("a@y.org", "other", {"imap": ("imap.gmail.com", 993, "ssl"), "smtp": ("x", 465, "ssl")}), MailError("auth"))
+	assert "รหัสผ่านสำหรับแอป" in refusedText(accounts.newAccount("a@gmail.com", "gmail"), MailError("auth"))
+
 	def manual(d):
 		d.password.SetValue("p")
 		d.servers["imap"][1].SetValue("99999")

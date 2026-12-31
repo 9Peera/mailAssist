@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2
+- When a sign-in is refused, the server's own answer, the user name sent and advice for that provider are shown.
+- Servers that accept only the LOGIN command, or only the part of the address before @, now work.
+- Domains at Google Workspace or Microsoft 365 are sent to the browser sign-in, even when Other was chosen.
+
 ## 1.0.1
 - Connections no longer fail with "Basic Constraints of CA cert not marked critical" where an antivirus program, a company network or an older mail server uses such a certificate. The certificate's trust and server name are still checked.
 

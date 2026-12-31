@@ -3,6 +3,7 @@
 # Released under GPL 2
 
 import datetime
+import re
 import time
 
 import config
@@ -122,9 +123,34 @@ def errorText(e):
 		"unsure": L("การเชื่อมต่อขาดระหว่างส่ง เมลอาจส่งไปแล้วหรือยังไม่ได้ส่ง ตรวจโฟลเดอร์ส่งแล้วก่อนส่งซ้ำ", "The connection broke while sending. The message may or may not have been sent; check Sent before trying again"),
 	}
 	text = texts.get(code, L("เกิดข้อผิดพลาดที่ไม่คาดคิด", "Unexpected error"))
-	if detail and code in ("rejected", "server", "unexpected", "no_folder", "smtp_disabled", "bad_client", "certificate"):
-		text += ". " + detail[:300]
+	if detail and code in ("rejected", "auth", "server", "unexpected", "no_folder", "smtp_disabled", "bad_client", "certificate"):
+		text += ". " + serverReply(detail)
 	return text
+
+
+def serverReply(detail):
+	"""The server's own words: b'[AUTHENTICATIONFAILED] Invalid' -> [AUTHENTICATIONFAILED] Invalid"""
+	return re.sub(r"^b(['\"])(.*)\1$", r"\2", (detail or "").strip(), flags=re.S).strip()[:300]
+
+
+def refusedText(account, error):
+	"""Why a sign-in may have been refused, for this kind of account."""
+	reply = serverReply(error.detail)
+	host = account["imap"][0].lower()
+	lines = [L("เซิร์ฟเวอร์ %s ไม่รับการลงชื่อเข้าใช้", "The server %s refused the sign-in") % account["imap"][0]]
+	if reply:
+		lines.append(L("เซิร์ฟเวอร์ตอบว่า: ", "The server said: ") + reply)
+	lines.append(L("ชื่อผู้ใช้ที่ส่งไป: ", "User name sent: ") + account["username"])
+	if account["provider"] in ("gmail", "yahoo", "icloud"):
+		lines.append(L("บัญชีนี้ต้องใช้รหัสผ่านสำหรับแอปที่สร้างจากหน้าความปลอดภัยของบัญชี ไม่ใช่รหัสผ่านปกติ ถ้าเปลี่ยนรหัสผ่านบัญชีหลังจากสร้าง ต้องสร้างรหัสผ่านสำหรับแอปใหม่",
+			"This account needs an app password made on its security page, not the normal password. If you changed the account's password since then, make a new app password"))
+	elif host.endswith(("gmail.com", "googlemail.com", "office365.com", "outlook.com")):
+		lines.append(L("เซิร์ฟเวอร์นี้ไม่รับรหัสผ่านสำหรับบัญชีองค์กร ให้เพิ่มบัญชีใหม่แล้วเลือกผู้ให้บริการเป็น Google Workspace หรือ Outlook.com / Microsoft 365",
+			"This server does not accept passwords for organisation accounts. Add the account again and choose Google Workspace or Outlook.com / Microsoft 365"))
+	else:
+		lines.append(L("ลองตรวจตามนี้: 1. ใช้รหัสผ่านเดียวกันเข้าเว็บเมลได้หรือไม่ 2. ชื่อผู้ใช้อาจเป็นแบบอื่น เช่น เฉพาะส่วนหน้า @ หรือ โดเมน\\ชื่อ 3. ถ้าเปิดการยืนยันสองขั้นตอนไว้ ต้องใช้รหัสผ่านสำหรับแอป 4. ผู้ดูแลอาจปิด IMAP ไว้",
+			"Check: 1. Does the same password work in webmail? 2. The user name may have another form, such as only the part before @, or domain\\name. 3. With two-step sign-in you need an app password. 4. The administrator may have turned IMAP off"))
+	return "\n".join(lines)
 
 
 def senderName(entry):

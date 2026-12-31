@@ -1,4 +1,4 @@
-# MailAssist 1.0.1
+# MailAssist 1.0.2
 
 E-mail from many providers in one keyboard-driven window. Needs NVDA 2026.1 or later.
 

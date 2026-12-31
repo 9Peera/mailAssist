@@ -205,6 +205,7 @@ class Connection:
 		self.uidValidity = None
 		self.exists = 0
 		self._readOnly = None
+		self._oldLogin = account.get("login") == "LOGIN"  # found by service.testAccount
 		try:
 			if security == "ssl":
 				self.m = imaplib.IMAP4_SSL(host, int(port), ssl_context=sslContext(), timeout=TIMEOUT)
@@ -244,7 +245,7 @@ class Connection:
 				if not secret:
 					raise MailError("auth")
 				blob = ("\0%s\0%s" % (user, secret)).encode("utf-8")
-				if "AUTH=PLAIN" in self.m.capabilities:
+				if "AUTH=PLAIN" in self.m.capabilities and not self._oldLogin:
 					self.m.authenticate("PLAIN", lambda _challenge: blob)
 				else:
 					self.m.login(user, secret)

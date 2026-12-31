@@ -728,12 +728,37 @@ class Service:
 			self.stopAccount(wid)
 
 
+def _findSignIn(account, credentials):
+	"""Connect, trying the other forms that company mail servers want. Only for a test the user asked
+	for: in the background, repeated refusals would slow down or lock the account."""
+	try:
+		return imap.Connection(account, credentials)
+	except MailError as e:
+		if e.code != "auth" or account["provider"] != "other" or credentials[0] != "password":
+			raise
+		first = e
+	others = []
+	if "AUTHENTICATIONFAILED" not in first.detail.upper():  # the server disliked the method, not the password
+		others.append({"login": "LOGIN"})
+	if account["username"].lower() == account["email"].lower():
+		others.append({"username": account["username"].partition("@")[0]})
+	for change in others:
+		try:
+			conn = imap.Connection(dict(account, **change), credentials)
+		except MailError:
+			continue
+		account.update(change)
+		return conn
+	raise first  # the first answer is the useful one
+
+
 def testAccount(account, credentials):
-	"""Blocking. Raises MailError with .part 'imap' or 'smtp'."""
+	"""Blocking. Raises MailError with .part 'imap' or 'smtp'. May correct the account's user name or method."""
 	if account["auth"] == "graph":
 		graph.Connection(account, credentials)
 		return
-	for part, connect in (("imap", imap.Connection), ("smtp", smtp.connect)):
+	account.pop("login", None)
+	for part, connect in (("imap", _findSignIn), ("smtp", smtp.connect)):
 		try:
 			conn = connect(account, credentials)
 			conn.close()
