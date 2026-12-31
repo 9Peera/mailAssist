@@ -543,6 +543,45 @@ def test_accounts_and_settings(plugin, monkeypatch):
 	assert "Google Workspace" in refusedText(accounts.newAccount("a@y.org", "other", {"imap": ("imap.gmail.com", 993, "ssl"), "smtp": ("x", 465, "ssl")}), MailError("auth"))
 	assert "รหัสผ่านสำหรับแอป" in refusedText(accounts.newAccount("a@gmail.com", "gmail"), MailError("auth"))
 
+	from mailAssist.core import providers
+	from mailAssist.ui import setupGuide
+	opened = []
+	monkeypatch.setattr(setupGuide.webbrowser, "open", opened.append)
+	for key, info in providers.PROVIDERS.items():
+		for auth in info["auths"]:
+			text, pages = setupGuide.guide(key, auth)
+			assert "\n3. " in text and "ทดสอบและบันทึก" in text and all(u.startswith("https://") for _l, u in pages)
+			assert ("รหัสผ่านสำหรับแอปคือ" in text) == (auth == "password" and key != "other")
+
+	def realPassword(d):
+		done, count = [], len(tested)
+		d.EndModal = done.append
+		d.password.SetValue("MyRealPassword1!")
+
+		def steps(g):
+			assert "apppasswords" in g.pages[0][1] and g.text.GetValue().count("\n") > 6
+			g.open(g.pages[0][1])
+			return wx.ID_CANCEL
+		MODAL.append(steps)
+		d.save()
+		assert "ยังไม่ได้ส่งรหัสนี้" in ASKED[-1] and len(tested) == count and not done
+		assert opened == ["https://myaccount.google.com/apppasswords"]
+
+		def refuse(a, c):
+			error = MailError("auth", "b'[ALERT] no'")
+			error.part = "imap"
+			raise error
+		monkeypatch.setattr(service, "testAccount", refuse)
+		d.password.SetValue("abcdefghijklmnop")
+		shown = []
+		MODAL.append(lambda g: shown.append(1))
+		d.save()
+		pump(lambda: shown)
+		assert "เซิร์ฟเวอร์ตอบว่า: [ALERT] no" in ASKED[-1]
+		return wx.ID_CANCEL
+	MODAL.append(realPassword)
+	dlg._edit(accounts.newAccount("new@gmail.com", "gmail"), True)
+
 	def manual(d):
 		d.password.SetValue("p")
 		d.servers["imap"][1].SetValue("99999")
@@ -558,7 +597,7 @@ def test_accounts_and_settings(plugin, monkeypatch):
 	mod("buildVersion", version="2026.3.3")
 	mod("addonHandler", getCodeAddon=lambda: types.SimpleNamespace(manifest={"version": "1.0.0"}))
 	text = p.diagnostics()
-	assert "provider=other auth=password" in text and "example.com" not in text and "localhost" not in text and "error=none" in text
+	assert "provider=other auth=password" in text and "example.com" not in text and "localhost" not in text and "error=none certificate=" in text
 	frame = wx.Frame(None)
 	panel = MailAssistPanel(frame)
 	panel.makeSettings(wx.BoxSizer(wx.VERTICAL))

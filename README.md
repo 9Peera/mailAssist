@@ -1,11 +1,12 @@
-# MailAssist 1.0.2
+# MailAssist 1.0.3
 
 E-mail from many providers in one keyboard-driven window. Needs NVDA 2026.1 or later.
 
 ## Getting started
 - Press NVDA+Windows+M then Shift+A, press Add and type your address.
 - MailAssist finds the provider. For other domains it sends only the domain (the part after @) to Google DNS, the domain's own server and Thunderbird.
-- Sign in as described below, then press Test and save.
+- Press F1 in the account window for the steps for your provider, with buttons that open the right pages.
+- Sign in, then press Test and save.
 
 ## Personal Gmail
 - Turn on 2-Step Verification for the Google account.
@@ -107,6 +108,11 @@ E-mail from many providers in one keyboard-driven window. Needs NVDA 2026.1 or l
 - This version never deletes mail permanently; Delete moves it to Trash.
 - Attachments you open are decrypted to a temporary folder, removed the next time NVDA starts.
 - Uninstalling does not delete the data. Remove the accounts in MailAssist first.
+
+## If sign-in or the certificate fails
+- **Application-specific password required:** the normal password was typed. Press F1 in the account window and follow the steps.
+- **Certificate not valid:** an antivirus program, a company network or a wrong server name can cause this. Do not type passwords on a network you do not know.
+- **Who inspects my connection?** Press Copy diagnostics in the settings and read the word after `certificate=`. For Gmail it should be Google Trust Services. The name of your antivirus program or organisation means that it can read the connection.
 
 ## Reporting a problem
 - In NVDA's settings, category MailAssist, press Copy diagnostics and paste the text at https://github.com/9Peera/mailAssist/issues

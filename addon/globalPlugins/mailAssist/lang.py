@@ -142,8 +142,10 @@ def refusedText(account, error):
 		lines.append(L("เซิร์ฟเวอร์ตอบว่า: ", "The server said: ") + reply)
 	lines.append(L("ชื่อผู้ใช้ที่ส่งไป: ", "User name sent: ") + account["username"])
 	if account["provider"] in ("gmail", "yahoo", "icloud"):
-		lines.append(L("บัญชีนี้ต้องใช้รหัสผ่านสำหรับแอปที่สร้างจากหน้าความปลอดภัยของบัญชี ไม่ใช่รหัสผ่านปกติ ถ้าเปลี่ยนรหัสผ่านบัญชีหลังจากสร้าง ต้องสร้างรหัสผ่านสำหรับแอปใหม่",
-			"This account needs an app password made on its security page, not the normal password. If you changed the account's password since then, make a new app password"))
+		lines.append(L("บัญชีนี้ต้องใช้รหัสผ่านสำหรับแอปที่สร้างจากหน้าความปลอดภัยของบัญชี ไม่ใช่รหัสผ่านปกติ",
+			"This account needs an app password made on its security page, not the normal password"))
+		if account["provider"] != "yahoo":
+			lines.append(L("ถ้าเปลี่ยนรหัสผ่านบัญชีหลังจากสร้าง ต้องสร้างรหัสผ่านสำหรับแอปใหม่", "If you changed the account's password since then, make a new app password"))
 	elif host.endswith(("gmail.com", "googlemail.com", "office365.com", "outlook.com")):
 		lines.append(L("เซิร์ฟเวอร์นี้ไม่รับรหัสผ่านสำหรับบัญชีองค์กร ให้เพิ่มบัญชีใหม่แล้วเลือกผู้ให้บริการเป็น Google Workspace หรือ Outlook.com / Microsoft 365",
 			"This server does not accept passwords for organisation accounts. Add the account again and choose Google Workspace or Outlook.com / Microsoft 365"))

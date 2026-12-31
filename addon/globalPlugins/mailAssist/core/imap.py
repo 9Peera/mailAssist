@@ -234,6 +234,15 @@ class Connection:
 			self.close()
 			raise
 		self.gmail = "X-GM-EXT-1" in self.caps
+		self.issuer = self._issuer()
+
+	def _issuer(self):
+		"""Who vouches for the server. An antivirus or company name here means that it reads the connection."""
+		try:
+			names = dict(x[0] for x in self.m.sock.getpeercert()["issuer"])
+			return names.get("organizationName", "")  # the common name could be a private domain
+		except (AttributeError, KeyError, TypeError, ValueError, OSError):
+			return ""
 
 	def _login(self, user, kind, secret):
 		try:

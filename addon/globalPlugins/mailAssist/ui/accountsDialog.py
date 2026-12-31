@@ -4,6 +4,7 @@
 
 import json
 import os
+import re
 import threading
 import webbrowser
 
@@ -15,6 +16,7 @@ from .. import feedback
 from ..core import accounts, oauth, providers, service, storage
 from ..core.errors import MailError
 from ..lang import L, errorText, refusedText
+from . import setupGuide
 
 SECURITY = (("ssl", "SSL/TLS"), ("starttls", "STARTTLS"))
 
@@ -71,6 +73,8 @@ class EditDialog(wx.Dialog):
 		self.busy = False
 		main = wx.BoxSizer(wx.VERTICAL)
 		self.helper = helper = guiHelper.BoxSizerHelper(self, sizer=main)
+		b = helper.addItem(wx.Button(self, label=L("วิธีตั้งค่าทีละ&ขั้น (F1)", "Step-by-step &help (F1)")))
+		b.Bind(wx.EVT_BUTTON, lambda e: self.guide())
 		self.name = helper.addLabeledControl(L("&ชื่อที่ผู้รับจะเห็น:", "&Your name, as others see it:"), wx.TextCtrl, size=(400, -1))
 		self.name.SetValue(account["name"])
 		self.method = None
@@ -130,6 +134,7 @@ class EditDialog(wx.Dialog):
 		self.Bind(wx.EVT_BUTTON, lambda e: self.save(), id=wx.ID_OK)
 		self.Bind(wx.EVT_BUTTON, lambda e: self.quit(), id=wx.ID_CANCEL)
 		self.Bind(wx.EVT_CLOSE, lambda e: self.quit())
+		self.Bind(wx.EVT_CHAR_HOOK, lambda e: self.guide() if e.GetKeyCode() == wx.WXK_F1 else e.Skip())
 		self.SetSizerAndFit(main)
 		self.CentreOnScreen()
 		self.update()
@@ -137,6 +142,11 @@ class EditDialog(wx.Dialog):
 		if guessed:
 			wx.CallAfter(feedback.say, L("ค้นหาเซิร์ฟเวอร์ไม่พบ ใส่ค่าที่คาดเดาไว้ให้ กรุณาตรวจสอบกับผู้ดูแลอีเมล",
 				"The servers were not found. The values shown are a guess; check them with your e-mail administrator"))
+		if isNew:
+			wx.CallAfter(feedback.say, L("กด F1 เพื่ออ่านวิธีตั้งค่าทีละขั้น", "Press F1 for step-by-step help"))
+
+	def guide(self):
+		setupGuide.show(self, self.info["name"], self.account["provider"], self.auth())
 
 	def auth(self):
 		return self.info["auths"][self.method.GetSelection()] if self.method else self.info["auths"][0]
@@ -261,6 +271,14 @@ class EditDialog(wx.Dialog):
 		except MailError as e:
 			feedback.error(e.detail)
 			return
+		if account["provider"] == "gmail" and account["auth"] == "password" and not re.fullmatch("[A-Za-z]{16}", account["password"]):
+			# Do not even send it: this is almost certainly the user's real Google password
+			self.password.SetFocus()
+			feedback.play("error")
+			if feedback.ask(L("รหัสที่ใส่ไม่ใช่รหัสผ่านสำหรับแอป ซึ่งเป็นตัวอักษรภาษาอังกฤษ 16 ตัว Gmail ไม่รับรหัสผ่านปกติในโปรแกรมอีเมล MailAssist จึงยังไม่ได้ส่งรหัสนี้ออกไป\nต้องการเปิดวิธีตั้งค่าทีละขั้นหรือไม่",
+				"This is not an app password, which has 16 English letters. Gmail does not accept your normal password in mail programs, so MailAssist has not sent it.\nOpen the step-by-step help?"), self):
+				self.guide()
+			return
 		feedback.say(L("กำลังทดสอบการรับและส่งเมล", "Testing receiving and sending"))
 
 		def test():
@@ -280,8 +298,12 @@ class EditDialog(wx.Dialog):
 					if not feedback.ask(L("รับเมลได้ แต่ส่งเมลไม่ได้: %s\nบันทึกไว้อ่านอย่างเดียวก่อนหรือไม่",
 						"Receiving works but sending does not: %s\nSave the account for reading only?") % errorText(error), self):
 						return
+				elif error.code == "auth":
+					if feedback.ask(refusedText(account, error) + "\n\n" + L("ต้องการเปิดวิธีตั้งค่าทีละขั้นหรือไม่", "Open the step-by-step help?"), self):
+						self.guide()
+					return
 				else:
-					feedback.alert(refusedText(account, error) if error.code == "auth" else errorText(error), self)
+					feedback.alert(errorText(error), self)
 					return
 			try:
 				self.store.put(account)

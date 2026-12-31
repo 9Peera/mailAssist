@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+- Step-by-step help for every provider in the account window: press F1. Buttons open the right pages.
+- A normal Google password is recognised and never sent; the steps for an app password are offered instead.
+- Diagnostics show who issued the server's certificate.
+
 ## 1.0.2
 - When a sign-in is refused, the server's own answer, the user name sent and advice for that provider are shown.
 - Servers that accept only the LOGIN command, or only the part of the address before @, now work.

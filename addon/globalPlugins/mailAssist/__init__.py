@@ -254,8 +254,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				continue
 			state = w.cache.state("INBOX")
 			age = "%d min ago" % ((time.time() - w.lastSync) / 60) if w.lastSync else "never"
-			lines.append("Account %d: provider=%s auth=%s folders=%d inbox=%d/%d sync=%s error=%s" % (n, a["provider"], a["auth"],
-				len(w.cache.folders()), len(state.entries), state.total, age, w.error.code if w.error else "none"))
+			lines.append("Account %d: provider=%s auth=%s folders=%d inbox=%d/%d sync=%s error=%s certificate=%s" % (n, a["provider"], a["auth"],
+				len(w.cache.folders()), len(state.entries), state.total, age, w.error.code if w.error else "none",
+				getattr(w._conn, "issuer", "") or "?"))
 		lines.append("Outbox: " + (", ".join("%s %s" % (i["state"], i["error"] or "-") for i in self.service.outbox.list()) or "empty"))
 		return "\n".join(lines)
 
