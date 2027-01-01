@@ -490,7 +490,7 @@ def test_two_accounts(plugin):
 	box.Close()
 
 
-def test_accounts_and_settings(plugin, monkeypatch):
+def test_accounts_and_settings(plugin, monkeypatch, tmp_path):
 	from mailAssist.core import accounts, service
 	from mailAssist.ui import accountsDialog as ad
 	from mailAssist.ui.settings import MailAssistPanel
@@ -507,6 +507,49 @@ def test_accounts_and_settings(plugin, monkeypatch):
 		d.onOk(None)
 		return wx.ID_OK
 
+	from mailAssist.ui import clipboard, signIn
+	clip = {"n": 1, "text": "zzzz zzzz zzzz zzzz", "cleared": 0}
+	monkeypatch.setattr(clipboard, "sequence", lambda: clip["n"])
+	monkeypatch.setattr(clipboard, "text", lambda: clip["text"])
+	monkeypatch.setattr(clipboard, "clear", lambda: clip.update(cleared=clip["cleared"] + 1))
+
+	def quick(d):
+		"""Only what is copied while the window is open is looked at; then Enter saves."""
+		done = []
+		d.EndModal = done.append
+		assert isinstance(d, signIn.QuickDialog) and d.mode == "app" and "someone@gmail.com" in d.text.GetValue() and d.timer.IsRunning()
+		d.go()
+		assert "ยังไม่มีรหัส" in SPOKEN[-1]
+		end = time.time() + 1
+		pump(lambda: time.time() > end)
+		assert d.password.GetValue() == ""
+		clip.update(n=2, text="hello")
+		pump(lambda: d._seen == 2)
+		assert d.password.GetValue() == ""
+		clip.update(n=3, text=None)  # busy: must be tried again
+		end2 = time.time() + 1
+		pump(lambda: time.time() > end2)
+		clip["text"] = "abcd efgh ijkl mnop\r\n"
+		pump(lambda: d.password.GetValue())
+		assert "กด Enter" in SPOKEN[-1]
+		d.go()
+		pump(lambda: done)
+		assert clip["cleared"] == 1 and not d.timer.IsRunning()
+		return done[0]
+	MODAL.extend([step1, quick])
+	dlg.add()
+	pump(lambda: len(p.service.store.all()) == 2)
+	assert tested[0][0]["password"] == "abcdefghijklmnop"
+	dlg.list.SetSelection(1)
+	dlg.remove()
+	tested.clear()
+
+	def more(d):
+		assert not d.password.GetValue()
+		d.EndModal = lambda r: None
+		d.leave(signIn.MORE)
+		return signIn.MORE
+
 	def step2(d):
 		assert d.password.IsEnabled() and not d.clientId.IsEnabled()
 		done = []
@@ -518,7 +561,7 @@ def test_accounts_and_settings(plugin, monkeypatch):
 		pump(lambda: done)
 		return done[0]
 	monkeypatch.setattr(ad.AddressDialog, "EndModal", lambda s, r: None)
-	MODAL.extend([step1, step2])
+	MODAL.extend([step1, more, step2])
 	dlg.add()
 	pump(lambda: len(p.service.store.all()) == 2)
 	assert tested[0][0]["password"] == "abcdefghijklmnop" and tested[0][0]["imap"][0] == "imap.gmail.com"
@@ -581,6 +624,83 @@ def test_accounts_and_settings(plugin, monkeypatch):
 		return wx.ID_CANCEL
 	MODAL.append(realPassword)
 	dlg._edit(accounts.newAccount("new@gmail.com", "gmail"), True)
+
+	# one button for browser sign-in, when a Client ID is known
+	cid = "12345678-1234-1234-1234-123456789012"
+	store = p.service.store
+	monkeypatch.setattr(service, "testAccount", lambda a, c: tested.append((a, c)))
+	ms = accounts.newAccount("x@hotmail.com", "microsoft")
+	assert signIn.quickMode(store, ms) is None
+	store._defaults = {"microsoft": {"client_id": cid, "client_secret": ""}}
+	assert signIn.quickMode(store, ms) == "browser" and store.ownClients() == {}
+	answers = [("other@hotmail.com", {"access": "t", "expires": 9e9}), ("X@hotmail.com", {"access": "t", "expires": 9e9})]
+	monkeypatch.setattr(signIn.oauth, "signIn", lambda *a: answers.pop(0))
+
+	def browser(d):
+		done = []
+		d.EndModal = done.append
+		assert d.password is None and not d.timer.IsRunning()
+		d.go()
+		pump(lambda: not d.busy)
+		assert "ไม่ใช่ x@hotmail.com" in ASKED[-1] and not done
+		d.go()
+		pump(lambda: done)
+		return wx.ID_CANCEL if done[0] != wx.ID_OK else wx.ID_OK
+	MODAL.append(browser)
+	dlg._signIn(ms, True)
+	assert store.byEmail("x@hotmail.com")["token"]["access"] == "t" and store.ownClients() == {}
+	p.service.removeAccount(ms["id"])
+
+	# an organisation's file: found without asking the internet, only a password is typed
+	import json
+	from mailAssist.core import transfer
+	path = str(tmp_path / "org.json")
+	with open(path, "w") as f:
+		json.dump({"format": "MailAssist", "version": 1, "domains": {"school.ac.th": {"provider": "other", "imap": ["imap.school.ac.th", 993, "ssl"],
+			"smtp": ["smtp.school.ac.th", 587, "starttls"]}}, "accounts": [{"email": "me@school.ac.th", "provider": "other",
+			"imap": ["imap.school.ac.th", 993, "ssl"], "smtp": ["smtp.school.ac.th", 587, "starttls"]}], "settings": {"sendDelay": 5}}, f)
+	monkeypatch.setattr(wx.FileDialog, "GetPath", lambda self: path)
+	MODAL.append(lambda d: wx.ID_OK)
+	dlg.importFile()
+	assert "imap.school.ac.th" in ASKED[-1] and sys.modules["config"].conf["mailAssist"]["sendDelay"] == 5
+	sys.modules["config"].conf["mailAssist"]["sendDelay"] = 1
+	i = next(i for i, a in enumerate(dlg.accounts) if a["email"] == "me@school.ac.th")
+	assert "ยังไม่ได้ลงชื่อเข้าใช้" in dlg.list.GetString(i)
+	dlg.list.SetSelection(i)
+
+	def server(d):
+		done = []
+		d.EndModal = done.append
+		assert d.mode == "server" and "imap.school.ac.th" in d.text.GetValue()
+		d.password.SetValue("pass word")
+		d.go()
+		pump(lambda: done)
+		return done[0]
+	MODAL.append(server)
+	dlg.edit()
+	assert store.byEmail("me@school.ac.th")["password"] == "pass word"
+	MODAL.append(lambda d: wx.ID_OK)
+	dlg.exportMine()
+	text = open(path, encoding="utf-8").read()
+	assert "me@school.ac.th" in text and "pass word" not in text and '"password":' not in text and '"token":' not in text
+	MODAL.append(lambda d: wx.ID_OK)
+	dlg.exportOrganisation()
+	text = open(path, encoding="utf-8").read()
+	assert "me@" not in text and "school.ac.th" in transfer.read(path)["domains"]
+	p.service.removeAccount(store.byEmail("me@school.ac.th")["id"])
+
+	def school(d):
+		d.email.SetValue("you@school.ac.th")
+		d.onOk(None)
+		return wx.ID_OK
+
+	def cancelled(d):
+		assert d.mode == "server"
+		return wx.ID_CANCEL
+	MODAL.extend([school, cancelled])
+	monkeypatch.setattr(providers, "discover", lambda e: 1 / 0)
+	dlg.add()
+	dlg.fill()
 
 	def manual(d):
 		d.password.SetValue("p")

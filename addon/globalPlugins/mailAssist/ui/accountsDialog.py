@@ -2,75 +2,73 @@
 # Copyright (C) 2026 Peera Pilarit
 # Released under GPL 2
 
-import json
-import os
-import re
 import threading
 import webbrowser
 
-import globalVars
 import wx
 from gui import guiHelper
 
 from .. import feedback
-from ..core import accounts, oauth, providers, service, storage
+from ..core import accounts, oauth, providers, transfer
 from ..core.errors import MailError
-from ..lang import L, errorText, refusedText
-from . import setupGuide
+from ..lang import L, conf, errorText
+from . import setupGuide, signIn
+from .signIn import Working, driveAssistClient
 
 SECURITY = (("ssl", "SSL/TLS"), ("starttls", "STARTTLS"))
 
 
-def driveAssistClient():
-	"""The Google Client ID the user already entered in DriveAssist, if any."""
-	path = os.path.join(globalVars.appArgs.configPath, "driveAssist", "accounts.dat")
-	try:
-		client = json.loads(storage.readBytes(path).decode("utf-8")).get("client", {})
-	except (OSError, ValueError):
-		return None
-	return {k: client.get(k, "") for k in ("client_id", "client_secret")} if oauth.validClient("google", client) else None
-
-
 class AddressDialog(wx.Dialog):
-	"""Step 1: the address and, if wanted, the provider."""
+	"""Step 1: only the address. Everything else is looked up."""
 
 	def __init__(self, parent):
 		super().__init__(parent, title=L("เพิ่มบัญชีอีเมล", "Add an e-mail account"))
+		self.choice = None
 		main = wx.BoxSizer(wx.VERTICAL)
 		helper = guiHelper.BoxSizerHelper(self, sizer=main)
 		self.email = helper.addLabeledControl(L("ที่อยู่&อีเมล:", "&E-mail address:"), wx.TextCtrl, size=(380, -1))
-		self.provider = helper.addLabeledControl(L("&ผู้ให้บริการ:", "&Provider:"), wx.Choice, choices=[L("ค้นหาให้อัตโนมัติ", "Find automatically")]
-			+ [providers.PROVIDERS[k]["name"] for k in providers.ORDER[:-1]] + [L("อื่นๆ (ใส่เซิร์ฟเวอร์เอง)", "Other (enter the servers)")])
-		self.provider.SetSelection(0)
+		b = helper.addItem(wx.Button(self, label=L("เลือก&ผู้ให้บริการเอง...", "Choose the &provider myself...")))
+		b.Bind(wx.EVT_BUTTON, lambda e: self.choose())
 		helper.addDialogDismissButtons(self.CreateButtonSizer(wx.OK | wx.CANCEL))
+		self.FindWindowById(wx.ID_OK, self).SetLabel(L("&ถัดไป", "&Next"))
 		self.Bind(wx.EVT_BUTTON, self.onOk, id=wx.ID_OK)
 		self.SetSizerAndFit(main)
 		self.CentreOnScreen()
 		self.email.SetFocus()
 
-	def onOk(self, evt):
+	def valid(self):
 		from ..core.mime import splitAddresses
 		good, bad = splitAddresses(self.email.GetValue())
 		if len(good) != 1 or bad:
 			feedback.error(L("ที่อยู่อีเมลไม่ถูกต้อง", "The address is not valid"))
 			self.email.SetFocus()
-			return
+			return False
 		self.address = good[0][1]
-		i = self.provider.GetSelection()
-		self.choice = providers.ORDER[i - 1] if i else None
-		self.EndModal(wx.ID_OK)
+		return True
+
+	def choose(self):
+		if not self.valid():
+			return
+		names = [providers.PROVIDERS[k]["name"] for k in providers.ORDER[:-1]] + [L("อื่นๆ (ใส่เซิร์ฟเวอร์เอง)", "Other (enter the servers)")]
+		dlg = wx.SingleChoiceDialog(self, L("ผู้ให้บริการ:", "Provider:"), L("เลือกผู้ให้บริการ", "Choose the provider"), names)
+		if feedback.modal(dlg) == wx.ID_OK:
+			self.choice = providers.ORDER[dlg.GetSelection()]
+			self.EndModal(wx.ID_OK)
+
+	def onOk(self, evt):
+		if self.valid():
+			self.EndModal(wx.ID_OK)
 
 
-class EditDialog(wx.Dialog):
-	"""Step 2: sign in. Saving always tests receiving and sending first."""
+class EditDialog(wx.Dialog, Working):
+	"""Every setting of an account. Saving always tests receiving and sending first."""
 
 	def __init__(self, parent, store, account, isNew, guessed=False):
 		super().__init__(parent, title=L("ตั้งค่าบัญชี %s", "Account settings: %s") % account["email"])
 		self.store, self.account, self.isNew = store, account, isNew
 		self.info = providers.PROVIDERS[account["provider"]]
 		self.token = account.get("token") if account["auth"] in self.info["auths"] else None  # 0.1 used IMAP for Microsoft
-		self.cancel = threading.Event()
-		self.busy = False
+		self.prepare()
 		main = wx.BoxSizer(wx.VERTICAL)
 		self.helper = helper = guiHelper.BoxSizerHelper(self, sizer=main)
 		b = helper.addItem(wx.Button(self, label=L("วิธีตั้งค่าทีละ&ขั้น (F1)", "Step-by-step &help (F1)")))
@@ -167,6 +165,10 @@ class EditDialog(wx.Dialog):
 	def _client(self):
 		return {"client_id": self.clientId.GetValue().strip(), "client_secret": self.secret.GetValue().strip() if self.kind == "google" else ""}
 
+	@staticmethod
+	def _clientKeys(client):
+		return {k: client.get(k, "") for k in ("client_id", "client_secret")}
+
 	def _setClient(self, client):
 		self.clientId.SetValue(client["client_id"])
 		self.secret.SetValue(client["client_secret"])
@@ -188,27 +190,6 @@ class EditDialog(wx.Dialog):
 		else:
 			feedback.error(L("ไม่พบ Client ID ใน DriveAssist", "DriveAssist has no Client ID"))
 
-	def _thread(self, fn, done):
-		self.busy = True
-		self.ok.Disable()
-
-		def finish(result, error):
-			if not self or self.cancel.is_set():
-				return
-			self.busy = False
-			self.ok.Enable()
-			done(result, error)
-
-		def run():
-			try:
-				result, error = fn(), None
-			except MailError as e:
-				result, error = None, e
-			except Exception as e:
-				result, error = None, MailError("unexpected", str(e))
-			wx.CallAfter(finish, result, error)
-		threading.Thread(target=run, name="MailAssistAccount", daemon=True).start()
-
 	def signIn(self):
 		if self.busy:
 			return
@@ -217,24 +198,14 @@ class EditDialog(wx.Dialog):
 			self.clientId.SetFocus()
 			feedback.error(errorText(MailError("no_client")))
 			return
-		email = self.account["email"]
-		feedback.say(L("เปิดหน้าลงชื่อเข้าใช้ในเบราว์เซอร์แล้ว", "The sign-in page is open in your browser"))
 
-		def done(result, error):
-			if error:
-				feedback.error(errorText(error))
-				return
-			got, token = result
-			if got.lower() != email.lower():
-				feedback.alert(L("บัญชีที่ลงชื่อเข้าใช้คือ %s ไม่ใช่ %s กรุณาลองใหม่แล้วเลือกบัญชีให้ตรง",
-					"You signed in as %s, not %s. Try again and choose the right account") % (got, email), self)
-				return
+		def signed(token):
 			self.token = token
-			self.store.setClient(self.kind, client)
-			self.Raise()
+			if client != self._clientKeys(self.store.client(self.kind)):
+				self.store.setClient(self.kind, client)
 			self.ok.SetFocus()
 			feedback.notify(L("ลงชื่อเข้าใช้แล้ว กดทดสอบและบันทึก", "Signed in. Now press Test and save"))
-		self._thread(lambda: oauth.signIn(self.kind, client, email, self.cancel), done)
+		self.browserSignIn(self.kind, client, self.account["email"], signed)
 
 	# ------------------------------------------------------------ saving
 
@@ -271,48 +242,17 @@ class EditDialog(wx.Dialog):
 		except MailError as e:
 			feedback.error(e.detail)
 			return
-		if account["provider"] == "gmail" and account["auth"] == "password" and not re.fullmatch("[A-Za-z]{16}", account["password"]):
-			# Do not even send it: this is almost certainly the user's real Google password
+		if signIn.looksWrong(account):
 			self.password.SetFocus()
-			feedback.play("error")
-			if feedback.ask(L("รหัสที่ใส่ไม่ใช่รหัสผ่านสำหรับแอป ซึ่งเป็นตัวอักษรภาษาอังกฤษ 16 ตัว Gmail ไม่รับรหัสผ่านปกติในโปรแกรมอีเมล MailAssist จึงยังไม่ได้ส่งรหัสนี้ออกไป\nต้องการเปิดวิธีตั้งค่าทีละขั้นหรือไม่",
-				"This is not an app password, which has 16 English letters. Gmail does not accept your normal password in mail programs, so MailAssist has not sent it.\nOpen the step-by-step help?"), self):
-				self.guide()
+			signIn.warnRealPassword(self)
 			return
 		feedback.say(L("กำลังทดสอบการรับและส่งเมล", "Testing receiving and sending"))
 
-		def test():
-			if account["auth"] == "password":
-				credentials = ("password", account["password"])
-			elif account["auth"] == "graph":
-				def credentials(force=False):
-					return self.store.credentials(account, force, False)[1]
-			else:
-				credentials = self.store.credentials(account, stored=False)
-			service.testAccount(account, credentials)
-
 		def done(_result, error):
-			if error:
-				feedback.play("error")
-				if getattr(error, "part", "") == "smtp":
-					if not feedback.ask(L("รับเมลได้ แต่ส่งเมลไม่ได้: %s\nบันทึกไว้อ่านอย่างเดียวก่อนหรือไม่",
-						"Receiving works but sending does not: %s\nSave the account for reading only?") % errorText(error), self):
-						return
-				elif error.code == "auth":
-					if feedback.ask(refusedText(account, error) + "\n\n" + L("ต้องการเปิดวิธีตั้งค่าทีละขั้นหรือไม่", "Open the step-by-step help?"), self):
-						self.guide()
-					return
-				else:
-					feedback.alert(errorText(error), self)
-					return
-			try:
-				self.store.put(account)
-			except OSError as e:
-				feedback.alert(L("เข้ารหัสหรือบันทึกบัญชีไม่ได้: %s", "Cannot encrypt or save the account: %s") % e, self)
-				return
-			self.account = account
-			self.EndModal(wx.ID_OK)
-		self._thread(test, done)
+			if signIn.finish(self, self.store, account, error):
+				self.account = account
+				self.EndModal(wx.ID_OK)
+		self._thread(lambda: signIn.testSignIn(self.store, account), done)
 
 
 class AccountsDialog(wx.Dialog):
@@ -335,7 +275,8 @@ class AccountsDialog(wx.Dialog):
 		self.list = helper.addLabeledControl(L("&บัญชี:", "&Accounts:"), wx.ListBox, size=(480, 160))
 		buttons = guiHelper.ButtonHelper(wx.HORIZONTAL)
 		for label, fn in ((L("เ&พิ่ม...", "A&dd..."), self.add), (L("แ&ก้ไข...", "&Edit..."), self.edit),
-			(L("&ลบออกจาก MailAssist", "&Remove from MailAssist"), self.remove), (L("ปิด", "Close"), self.Close)):
+			(L("&ลบออกจาก MailAssist", "&Remove from MailAssist"), self.remove),
+			(L("&นำเข้าหรือส่งออก...", "I&mport or export..."), self.transfer), (L("ปิด", "Close"), self.Close)):
 			b = buttons.addButton(self, label=label)
 			b.Bind(wx.EVT_BUTTON, lambda e, fn=fn: fn())
 		helper.addItem(buttons)
@@ -351,6 +292,8 @@ class AccountsDialog(wx.Dialog):
 		for a in self.accounts:
 			worker = self.plugin.service.workers.get(a["id"])
 			state = errorText(worker.error) if worker and worker.error else L("พร้อมใช้งาน", "ready")
+			if not a.get("password") and not a.get("token"):
+				state = L("ยังไม่ได้ลงชื่อเข้าใช้ กดแก้ไข", "not signed in, press Edit")
 			if a["auth"] == "microsoft":
 				state += L(", ใช้วิธีเดิมของรุ่น 0.1 กดแก้ไขเพื่อเปลี่ยนเป็น Microsoft Graph", ", uses the 0.1 method; press Edit to change to Microsoft Graph")
 			rows.append("%s, %s, %s" % (a["email"], providers.PROVIDERS[a["provider"]]["name"], state))
@@ -374,11 +317,20 @@ class AccountsDialog(wx.Dialog):
 			return
 
 		def found(key, servers):
-			if self:
-				account = accounts.newAccount(email, key, servers)
-				self._edit(account, True, bool(servers and servers.get("guess")))
+			if not self:
+				return
+			account = accounts.newAccount(email, key, servers)
+			guessed = bool(servers and servers.get("guess"))
+			if guessed or (choice == "other" and key == "other"):
+				self._edit(account, True, guessed)
+			else:
+				self._signIn(account, True)
 		if choice and choice != "other":
 			found(choice, None)
+			return
+		known = self.plugin.service.store.domains().get(providers.domainOf(email))
+		if known and not choice:
+			found(known["provider"], known)
 			return
 		busy = feedback.Busy(L("กำลังค้นหาการตั้งค่า", "Looking up the settings"))
 
@@ -395,20 +347,127 @@ class AccountsDialog(wx.Dialog):
 			wx.CallAfter(found, key, servers)
 		threading.Thread(target=run, name="MailAssistDiscover", daemon=True).start()
 
+	def _signIn(self, account, isNew):
+		"""The easy window when it can handle this account, otherwise every setting."""
+		store = self.plugin.service.store
+		mode = signIn.quickMode(store, account)
+		if mode:
+			result = feedback.modal(signIn.QuickDialog(self, store, account, mode))
+			if result == wx.ID_OK:
+				self._saved(account)
+			if result != signIn.MORE:
+				return
+		self._edit(account, isNew)
+
 	def _edit(self, account, isNew, guessed=False):
 		dlg = EditDialog(self, self.plugin.service.store, account, isNew, guessed)
 		if feedback.modal(dlg) == wx.ID_OK:
-			saved = self.plugin.service.store.get(account["id"])
-			self.plugin.service.start(saved, clear=saved["auth"] != account["auth"])
-			self.plugin.accountsChanged()
-			self.fill(next((i for i, a in enumerate(self.plugin.service.store.all()) if a["id"] == account["id"]), 0))
-			feedback.notify(L("บันทึกบัญชีแล้ว กำลังดาวน์โหลดเมลไว้อ่านออฟไลน์อยู่เบื้องหลัง กด NVDA+Windows+M แล้ว I เพื่อเปิดกล่องจดหมาย",
-				"Account saved. Mail is being downloaded in the background. Press NVDA+Windows+M then I to open the inbox"))
+			self._saved(account)
+
+	def _saved(self, before):
+		saved = self.plugin.service.store.get(before["id"])
+		self.plugin.service.start(saved, clear=saved["auth"] != before["auth"])
+		self.plugin.accountsChanged()
+		self.fill(next((i for i, a in enumerate(self.plugin.service.store.all()) if a["id"] == saved["id"]), 0))
+		feedback.notify(L("บันทึกบัญชีแล้ว กำลังดาวน์โหลดเมลไว้อ่านออฟไลน์อยู่เบื้องหลัง กด NVDA+Windows+M แล้ว I เพื่อเปิดกล่องจดหมาย",
+			"Account saved. Mail is being downloaded in the background. Press NVDA+Windows+M then I to open the inbox"))
 
 	def edit(self):
 		account = self._current()
 		if account:
-			self._edit(account, False)
+			if account.get("password") or account.get("token"):
+				self._edit(account, False)
+			else:
+				self._signIn(account, False)
+
+	# ------------------------------------------------------------ settings files
+
+	def transfer(self):
+		names = [L("นำเข้าจากไฟล์", "Import from a file"), L("ส่งออกการตั้งค่าของฉัน ไม่รวมรหัสผ่าน", "Export my settings, without passwords"),
+			L("สร้างไฟล์ลงชื่อเข้าใช้สำหรับคนในองค์กร", "Make a sign-in file for people in my organisation")]
+		dlg = wx.SingleChoiceDialog(self, L("ต้องการทำอะไร:", "What do you want to do:"), L("นำเข้าหรือส่งออก", "Import or export"), names)
+		if feedback.modal(dlg) == wx.ID_OK:
+			(self.importFile, self.exportMine, self.exportOrganisation)[dlg.GetSelection()]()
+
+	def _write(self, text, name):
+		dlg = wx.FileDialog(self, L("บันทึกไฟล์", "Save the file"), defaultFile=name, wildcard="MailAssist (*.json)|*.json",
+			style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT)
+		if feedback.modal(dlg) != wx.ID_OK:
+			return
+		try:
+			with open(dlg.GetPath(), "w", encoding="utf-8") as f:
+				f.write(text)
+		except OSError as e:
+			feedback.error(L("บันทึกไม่ได้: %s", "Cannot save: %s") % (e.strerror or e))
+			return
+		feedback.notify(L("บันทึกไฟล์แล้ว", "File saved"))
+
+	def exportMine(self):
+		service = self.plugin.service
+		if feedback.ask(L("ไฟล์นี้ไม่มีรหัสผ่านหรือเมล แต่มีที่อยู่อีเมล ชื่อ ลายเซ็น แม่แบบ และคนสำคัญของคุณ และเปิดอ่านได้โดยไม่เข้ารหัส เก็บไว้ในที่ปลอดภัย ต้องการบันทึกหรือไม่",
+			"The file has no passwords or mail, but it has your addresses, name, signatures, templates and important people, and it is not encrypted. Keep it in a safe place. Save it?"), self):
+			self._write(transfer.exportMine(service.store, service.prefs, conf()), "MailAssist-settings.json")
+
+	def exportOrganisation(self):
+		try:
+			text = transfer.exportOrganisation(self.plugin.service.store)
+		except MailError as e:
+			feedback.alert(errorText(e), self)
+			return
+		data = transfer.parse(text)
+		lines = [L("ไฟล์นี้มี:", "The file contains:")] + self._contents(data)
+		if data["clients"].get("google"):
+			lines.append(L("Client ID ของ Google ควรแจกเฉพาะคนในองค์กร ถ้าโปรเจกต์เป็นแบบ External และยังไม่ผ่านการยืนยัน จะรับผู้ใช้ได้ไม่เกิน 100 คน",
+				"Give the Google Client ID only to people in your organisation. An External project that is not verified accepts at most 100 users"))
+		lines.append(L("ไม่มีที่อยู่อีเมลหรือรหัสผ่านของคุณ ต้องการบันทึกหรือไม่", "Your address and password are not in it. Save it?"))
+		if feedback.ask("\n".join(lines), self):
+			self._write(text, "MailAssist-organisation.json")
+
+	def _contents(self, data):
+		lines = []
+		for domain, place in data["domains"].items():
+			if place["provider"] == "other":
+				lines.append(L("อีเมล @%s ใช้เซิร์ฟเวอร์ %s และ %s", "Mail for @%s uses the servers %s and %s") % (domain, place["imap"][0], place["smtp"][0]))
+			else:
+				lines.append(L("อีเมล @%s ใช้ %s", "Mail for @%s uses %s") % (domain, providers.PROVIDERS[place["provider"]]["name"]))
+		for a in data["accounts"]:
+			lines.append(L("บัญชี ", "Account ") + a["email"] + (" (%s)" % a["imap"][0] if a["provider"] == "other" else ""))
+		for service in data["clients"]:
+			own = self.plugin.service.store.ownClients().get(service)
+			lines.append("Client ID: " + service.capitalize() + (L(" แทนที่ค่าที่มีอยู่", ", replacing yours") if own and own["client_id"] != data["clients"][service]["client_id"] else ""))
+		if data["templates"]:
+			lines.append(L("แม่แบบ %d รายการ", "%d templates") % len(data["templates"]))
+		if data["vip"]:
+			lines.append(L("คนสำคัญ %d คน", "%d important people") % len(data["vip"]))
+		if data["settings"]:
+			lines.append(L("การตั้งค่าของ MailAssist", "MailAssist settings"))
+		return lines
+
+	def importFile(self):
+		dlg = wx.FileDialog(self, L("เลือกไฟล์ตั้งค่า", "Choose the settings file"), wildcard="MailAssist (*.json)|*.json", style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
+		if feedback.modal(dlg) != wx.ID_OK:
+			return
+		try:
+			data = transfer.read(dlg.GetPath())
+		except MailError as e:
+			feedback.alert(errorText(e), self)
+			return
+		text = "\n".join([L("ไฟล์นี้จะเพิ่ม:", "This file adds:")] + self._contents(data)
+			+ [L("นำเข้าเฉพาะไฟล์จากคนที่เชื่อถือ เพราะรหัสผ่านของคุณจะถูกส่งไปยังเซิร์ฟเวอร์ที่ระบุไว้ ต้องการนำเข้าหรือไม่",
+				"Import only files from someone you trust, because your password will be sent to the servers named here. Import it?")])
+		if not feedback.ask(text, self):
+			return
+		service = self.plugin.service
+		added = transfer.apply(data, service.store, service.prefs)
+		for key, value in data["settings"].items():
+			conf()[key] = value
+		for account in added:
+			service.start(account)
+		self.plugin.accountsChanged()
+		self.plugin.applySettings()
+		self.fill()
+		feedback.notify(L("นำเข้าแล้ว เลือกบัญชีแล้วกดแก้ไขเพื่อลงชื่อเข้าใช้", "Imported. Choose an account and press Edit to sign in") if added
+			else L("นำเข้าแล้ว", "Imported"))
 
 	def remove(self):
 		account = self._current()

@@ -8,7 +8,7 @@ class MailError(Exception):
 
 	Codes: network, certificate, auth, need_login, imap_disabled, smtp_disabled, admin_consent,
 	server, rejected, gone, no_folder, no_mailbox, too_large, cancelled, timeout, no_client, bad_client,
-	unsupported, more_consent, api_off, unsure, unexpected"""
+	bad_file, no_domain, unsupported, more_consent, api_off, unsure, unexpected"""
 
 	def __init__(self, code, detail=""):
 		super().__init__("%s: %s" % (code, detail) if detail else code)

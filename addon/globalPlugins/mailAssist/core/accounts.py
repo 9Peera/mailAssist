@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Peera Pilarit
 # Released under GPL 2
 
+import json
 import os
 import threading
 import time
@@ -29,17 +30,29 @@ def newAccount(email, provider, servers=None, auth=None, name="", username=""):
 	}
 
 
+def readDefaults(path):
+	"""Client IDs that come with MailAssist, so that users need none of their own. Empty ones are ignored."""
+	try:
+		with open(path, encoding="utf-8") as f:
+			data = json.load(f)
+		return {s: data[s] for s in ("google", "microsoft") if oauth.validClient(s, data.get(s))}
+	except (OSError, ValueError, TypeError, AttributeError):
+		return {}
+
+
 class AccountStore:
-	def __init__(self, folder):
+	def __init__(self, folder, defaults=None):
+		self._defaults = defaults or {}
 		self._path = os.path.join(folder, "accounts.dat")
 		self._lock = threading.RLock()
 		self._refreshLock = threading.Lock()
 		data = storage.readJson(self._path, {})
 		self._accounts = data.get("accounts", [])
 		self._clients = data.get("clients", {})
+		self._domains = data.get("domains", {})  # from an organisation's settings file
 
 	def _save(self):
-		storage.writeJson(self._path, {"accounts": self._accounts, "clients": self._clients})
+		storage.writeJson(self._path, {"accounts": self._accounts, "clients": self._clients, "domains": self._domains})
 
 	def all(self):
 		with self._lock:
@@ -69,7 +82,23 @@ class AccountStore:
 
 	def client(self, service):
 		with self._lock:
-			return dict(self._clients.get("microsoft" if service == "graph" else service, {}))
+			service = "microsoft" if service == "graph" else service
+			return dict(self._clients.get(service) or self._defaults.get(service, {}))
+
+	def ownClients(self):
+		"""Without the ones that come with MailAssist."""
+		with self._lock:
+			return {s: dict(c) for s, c in self._clients.items() if oauth.validClient(s, c)}
+
+	def domains(self):
+		with self._lock:
+			return dict(self._domains)
+
+	def addDomains(self, domains):
+		if domains:
+			with self._lock:
+				self._domains.update(domains)
+				self._save()
 
 	def setClient(self, service, client):
 		if not oauth.validClient(service, client):
@@ -83,7 +112,9 @@ class AccountStore:
 
 		stored=False: use the sign-in in account itself, for settings that are not saved yet."""
 		if account["auth"] == "password":
-			return "password", account.get("password", "")
+			if not account.get("password"):
+				raise MailError("need_login")  # came from a settings file
+			return "password", account["password"]
 		# A separate lock: the network call must not block the user interface reading the account list
 		with self._refreshLock:
 			current = (stored and self.get(account["id"])) or account

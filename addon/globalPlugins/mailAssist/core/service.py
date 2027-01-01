@@ -589,6 +589,13 @@ class Preferences:
 				self.written[address.lower()] = name or self.written.get(address.lower(), "")
 			self._save()
 
+	def merge(self, templates, vip):
+		with self._lock:
+			names = {t["name"] for t in templates}
+			self.templates = sorted([t for t in self.templates if t["name"] not in names] + templates, key=lambda t: t["name"].lower())
+			self.vip = list(dict.fromkeys(self.vip + vip))
+			self._save()
+
 	def isVip(self, address):
 		return address.lower() in self.vip
 

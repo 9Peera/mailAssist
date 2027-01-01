@@ -1,20 +1,22 @@
-# MailAssist 1.0.3
+# MailAssist 1.1.0
 
 E-mail from many providers in one keyboard-driven window. Needs NVDA 2026.1 or later.
 
 ## Getting started
 - Press NVDA+Windows+M then Shift+A, press Add and type your address.
 - MailAssist finds the provider. For other domains it sends only the domain (the part after @) to Google DNS, the domain's own server and Thunderbird.
-- Press F1 in the account window for the steps for your provider, with buttons that open the right pages.
-- Sign in, then press Test and save.
+- The next window asks only for what your provider needs. It tests the account before saving it.
+- F1 reads the steps for your provider. Detailed settings has everything else, such as your name, signature and servers.
 
 ## Personal Gmail
 - Turn on 2-Step Verification for the Google account.
-- Create an app password at https://myaccount.google.com/apppasswords and paste it. Spaces do not matter.
+- Press Open the page, type the name MailAssist and press Create.
+- Copy the 16-letter password. MailAssist picks it up, returns to its window and waits for Enter.
+- If nothing happens, go back to MailAssist and paste the password. Spaces do not matter.
 
 ## Google Workspace
 - You need an OAuth Client ID of type Desktop app from https://console.cloud.google.com
-- If DriveAssist already has one, press Use the Client ID from DriveAssist, and enable the Gmail API in the same project.
+- If DriveAssist already has one, MailAssist uses it by itself. Enable the Gmail API in the same project.
 - Set Audience to Internal when the project belongs to your organisation. An External project in Testing asks you to sign in again every 7 days.
 - Your administrator may need to turn on IMAP or allow the app.
 
@@ -29,7 +31,14 @@ E-mail from many providers in one keyboard-driven window. Needs NVDA 2026.1 or l
 - Microsoft accounts added in 0.1: open Manage accounts, press Edit and sign in once more.
 
 ## Yahoo and iCloud
-- Create an app password on the account's security page and paste it.
+- Press Open the page, create an app password and copy it. MailAssist picks it up as it does for Gmail.
+
+## Moving to another computer, and organisations
+- In Manage accounts, press Import or export.
+- **Export my settings:** accounts, signatures, templates, important people and options. Passwords are never included. The file is not encrypted, so keep it safe.
+- After importing, choose each account and press Edit to sign in.
+- **Make a sign-in file for people in my organisation:** contains the domain, its servers and the Client ID, without your address. People who import it only type their address and sign in.
+- Import only files from someone you trust: your password goes to the servers in the file. They are read out before you agree.
 
 ## Keys
 ### Press NVDA+Windows+M, then
@@ -107,6 +116,7 @@ E-mail from many providers in one keyboard-driven window. Needs NVDA 2026.1 or l
 - MailAssist does not run on the lock and sign-in screens.
 - This version never deletes mail permanently; Delete moves it to Trash.
 - Attachments you open are decrypted to a temporary folder, removed the next time NVDA starts.
+- While the app password window is open, MailAssist looks at text you copy, to find the app password. Nothing else is kept, and what you copied earlier is not read. The clipboard is cleared after saving, but Windows clipboard history (Windows+V), if on, may still hold the password.
 - Uninstalling does not delete the data. Remove the accounts in MailAssist first.
 
 ## If sign-in or the certificate fails

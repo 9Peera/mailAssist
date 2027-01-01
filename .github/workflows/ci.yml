@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install pytest aiosmtpd nh3
-      - run: python -m pytest -q tests/test_core.py tests/test_graph.py tests/test_extras.py tests/test_tls.py
+      - run: python -m pytest -q tests/test_core.py tests/test_graph.py tests/test_extras.py tests/test_tls.py tests/test_transfer.py
 
   build:
     runs-on: ubuntu-latest

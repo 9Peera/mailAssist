@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+- Adding an account now starts with one field: your e-mail address.
+- Gmail, Yahoo and iCloud: copy the app password on the provider's page and MailAssist picks it up, returns to its window and waits for Enter. The clipboard is read only while that window is open, and cleared afterwards.
+- Browser sign-in is one button, which also tests and saves the account.
+- Mail at an organisation with known servers asks only for the password.
+- Import or export settings. The file never contains passwords.
+- Make a sign-in file for an organisation, so that its people need no servers or Client ID of their own.
+
 ## 1.0.3
 - Step-by-step help for every provider in the account window: press F1. Buttons open the right pages.
 - A normal Google password is recognised and never sent; the steps for an app password are offered instead.

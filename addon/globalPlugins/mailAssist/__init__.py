@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Peera Pilarit
 # Released under GPL 2
 
+import os
 import time
 
 import api
@@ -18,7 +19,7 @@ registerConfig()
 
 from . import feedback  # noqa: E402
 from .core import mime, safety, storage  # noqa: E402
-from .core.accounts import AccountStore  # noqa: E402
+from .core.accounts import AccountStore, readDefaults  # noqa: E402
 from .core.service import Service  # noqa: E402
 
 LAYER = {
@@ -92,7 +93,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except OSError:
 			pass
 		folder = storage.defaultDir()
-		self.service = Service(folder, AccountStore(folder), conf()["offlineDays"], self._deliver, self.onSent, _log,
+		self.service = Service(folder, AccountStore(folder, readDefaults(os.path.join(os.path.dirname(__file__), "clients.json"))), conf()["offlineDays"], self._deliver, self.onSent, _log,
 			conf()["checkMinutes"], self.onBackground)
 		MailAssistPanel.plugin = self
 		self._panel = MailAssistPanel
